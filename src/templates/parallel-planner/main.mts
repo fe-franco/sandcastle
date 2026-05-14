@@ -38,6 +38,27 @@ const hooks = {
 // platform-specific binaries and any packages added since the last copy.
 const copyToWorktree = ["node_modules"];
 
+/** Parse `{ "issues": [...] }` from inside `<plan>...</plan>` (strips markdown fences and leading prose). */
+function parsePlanPayload(planInner: string): {
+  issues: { id: string; title: string; branch: string }[];
+} {
+  let s = planInner.trim();
+  const fence = s.match(/```(?:json)?\s*\r?\n([\s\S]*?)\r?\n```/);
+  if (fence) {
+    s = fence[1]!.trim();
+  }
+  const objStart = s.indexOf("{");
+  const objEnd = s.lastIndexOf("}");
+  if (objStart === -1 || objEnd === -1 || objEnd <= objStart) {
+    throw new Error(
+      `Planning agent did not produce parseable JSON inside <plan>:\n${planInner.slice(0, 800)}`,
+    );
+  }
+  return JSON.parse(s.slice(objStart, objEnd + 1)) as {
+    issues: { id: string; title: string; branch: string }[];
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Main loop
 // ---------------------------------------------------------------------------
@@ -74,10 +95,7 @@ for (let iteration = 1; iteration <= MAX_ITERATIONS; iteration++) {
     );
   }
 
-  // The plan JSON contains an array of issues, each with id, title, branch.
-  const { issues } = JSON.parse(planMatch[1]!) as {
-    issues: { id: string; title: string; branch: string }[];
-  };
+  const { issues } = parsePlanPayload(planMatch[1]!);
 
   if (issues.length === 0) {
     // No unblocked work — either everything is done or everything is blocked.

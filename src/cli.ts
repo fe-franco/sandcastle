@@ -101,6 +101,30 @@ const initModelOption = Options.text("model").pipe(
   Options.optional,
 );
 
+const initSandboxOption = Options.text("sandbox").pipe(
+  Options.withDescription("Sandbox provider: docker | podman"),
+  Options.optional,
+);
+
+const initBacklogOption = Options.text("backlog").pipe(
+  Options.withDescription("Backlog manager: github-issues | beads"),
+  Options.optional,
+);
+
+const initSkipImageBuildOption = Options.boolean("skip-image-build").pipe(
+  Options.withDescription(
+    "Skip building the sandbox image (also skips the image-build prompt)",
+  ),
+  Options.withDefault(false),
+);
+
+const initNoCreateLabelOption = Options.boolean("no-create-label").pipe(
+  Options.withDescription(
+    'Skip creating the "Sandcastle" GitHub label (and skip the prompt)',
+  ),
+  Options.withDefault(false),
+);
+
 const initCommand = Command.make(
   "init",
   {
@@ -108,12 +132,20 @@ const initCommand = Command.make(
     template: templateOption,
     agent: agentOption,
     model: initModelOption,
+    sandbox: initSandboxOption,
+    backlog: initBacklogOption,
+    skipImageBuild: initSkipImageBuildOption,
+    noCreateLabel: initNoCreateLabelOption,
   },
   ({
     imageName: imageNameFlag,
     template,
     agent: agentFlag,
     model: modelFlag,
+    sandbox: sandboxFlag,
+    backlog: backlogFlag,
+    skipImageBuild,
+    noCreateLabel,
   }) =>
     Effect.gen(function* () {
       const d = yield* Display;
@@ -174,10 +206,21 @@ const initCommand = Command.make(
           ? modelFlag.value
           : selectedAgent.defaultModel;
 
-      // Resolve sandbox provider: interactive select (no default — user must choose)
+      // Resolve sandbox provider: CLI flag > interactive select
       const sandboxProviders = listSandboxProviders();
       let selectedSandboxProvider: SandboxProviderEntry;
-      {
+      if (sandboxFlag._tag === "Some") {
+        const entry = getSandboxProvider(sandboxFlag.value);
+        if (!entry) {
+          const names = sandboxProviders.map((p) => p.name).join(", ");
+          yield* Effect.fail(
+            new InitError({
+              message: `Unknown sandbox "${sandboxFlag.value}". Available: ${names}`,
+            }),
+          );
+        }
+        selectedSandboxProvider = entry!;
+      } else {
         const selected = yield* Effect.promise(() =>
           clack.select({
             message: "Select a sandbox provider:",
@@ -197,10 +240,21 @@ const initCommand = Command.make(
         selectedSandboxProvider = getSandboxProvider(selected as string)!;
       }
 
-      // Resolve backlog manager: interactive select
+      // Resolve backlog manager: CLI flag > interactive select
       const backlogManagers = listBacklogManagers();
       let selectedBacklogManager: BacklogManagerEntry;
-      {
+      if (backlogFlag._tag === "Some") {
+        const entry = getBacklogManager(backlogFlag.value);
+        if (!entry) {
+          const names = backlogManagers.map((b) => b.name).join(", ");
+          yield* Effect.fail(
+            new InitError({
+              message: `Unknown backlog "${backlogFlag.value}". Available: ${names}`,
+            }),
+          );
+        }
+        selectedBacklogManager = entry!;
+      } else {
         const selected = yield* Effect.promise(() =>
           clack.select({
             message: "Select a backlog manager:",
@@ -248,13 +302,17 @@ const initCommand = Command.make(
       // Offer to create the "Sandcastle" label on the repo (skip for non-GitHub backlog managers)
       let shouldCreateLabel: boolean | symbol = false;
       if (selectedBacklogManager.name === "github-issues") {
-        shouldCreateLabel = yield* Effect.promise(() =>
-          clack.confirm({
-            message:
-              'Create a "Sandcastle" GitHub label? (Templates filter issues by this label)',
-            initialValue: true,
-          }),
-        );
+        if (noCreateLabel) {
+          shouldCreateLabel = false;
+        } else {
+          shouldCreateLabel = yield* Effect.promise(() =>
+            clack.confirm({
+              message:
+                'Create a "Sandcastle" GitHub label? (Templates filter issues by this label)',
+              initialValue: true,
+            }),
+          );
+        }
 
         if (shouldCreateLabel === true) {
           yield* Effect.try({
@@ -287,14 +345,20 @@ const initCommand = Command.make(
         ),
       );
 
-      // Prompt user before building image
+      // Prompt user before building image (--skip-image-build skips prompt and build)
       const providerLabel = selectedSandboxProvider.label;
-      const shouldBuild = yield* Effect.promise(() =>
-        clack.confirm({
-          message: `Build the default ${providerLabel} image now?`,
-          initialValue: true,
-        }),
-      );
+      let shouldBuild: boolean;
+      if (skipImageBuild) {
+        shouldBuild = false;
+      } else {
+        const buildAnswer = yield* Effect.promise(() =>
+          clack.confirm({
+            message: `Build the default ${providerLabel} image now?`,
+            initialValue: true,
+          }),
+        );
+        shouldBuild = buildAnswer === true;
+      }
 
       if (shouldBuild === true) {
         const containerfileDir = join(cwd, CONFIG_DIR);

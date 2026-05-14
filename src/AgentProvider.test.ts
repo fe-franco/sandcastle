@@ -1311,7 +1311,13 @@ describe("captureSessions flag", () => {
     expect(opencode("opencode-model").captureSessions).toBe(false);
   });
 
-  it("cursor defaults captureSessions to true", () => {
-    expect(cursor("auto").captureSessions).toBe(true);
+  it("cursor defaults captureSessions to false", () => {
+    expect(cursor("auto").captureSessions).toBe(false);
+  });
+
+  it("cursor allows opting in to captureSessions", () => {
+    expect(cursor("auto", { captureSessions: true }).captureSessions).toBe(
+      true,
+    );
   });
 });

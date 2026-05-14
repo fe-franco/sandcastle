@@ -441,7 +441,7 @@ const parseCursorStreamLine = (line: string): ParsedStreamEvent[] => {
 export interface CursorOptions {
   /** Environment variables injected by this agent provider. */
   readonly env?: Record<string, string>;
-  /** When false, session capture is disabled. Default: true. */
+  /** Session capture defaults off until Cursor-specific storage exists. */
   readonly captureSessions?: boolean;
 }
 
@@ -451,7 +451,9 @@ export const cursor = (
 ): AgentProvider => ({
   name: "cursor",
   env: options?.env ?? {},
-  captureSessions: options?.captureSessions ?? true,
+  // Default false until Cursor session transfer is implemented (multi-file +
+  // SQLite under ~/.cursor); true would run Claude-jsonl capture paths and fail.
+  captureSessions: options?.captureSessions ?? false,
 
   buildPrintCommand({
     prompt,
